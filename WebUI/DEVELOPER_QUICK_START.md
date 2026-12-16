@@ -25,14 +25,18 @@
 
 ## 1. 프로젝트 초기 설정 (패키지 설치)
 
-### 1) 신규 Vite 프로젝트 생성 및 React 18 버전 고정
-최신 `npm create vite@latest`는 React 19를 기본 설치하므로, `surveyon-common` 및 Kendo UI 호환을 위해 **`react`, `react-dom`을 반드시 `^18.2.0`으로 맞춰서 설치**합니다:
-```bash
+### 1) 신규 Vite 프로젝트 생성(또는 공용 템플릿 진입), `.npmrc` 고정 및 React 18 · `lucide-react` 버전 정렬
+- **`.npmrc` (`install-links=true`) 필수 생성**: 추후 다른 패키지를 `npm install <패키지>`로 추가 설치할 때 `--install-links` 옵션을 빼먹어서 `surveyon-common` 연결이 풀리는 사고를 원천 방지하기 위해 프로젝트 루트(`package.json`과 같은 위치)에 `.npmrc` 파일을 먼저 생성합니다.
+- **React 18 & `lucide-react@^0.554.0` 강제 고정**: 최신 Vite의 React 19 방지뿐만 아니라, 사내 백엔드+프론트 공용 템플릿(`설문온_NewProject`의 `WebUI/`) 위에 세팅할 때 기존 `package.json`에 들어 있던 구버전 `"lucide-react": "^0.330.0"` 때문에 아이콘 크기가 찌그러지거나 최신 아이콘 import 에러가 나지 않도록 반드시 함께 버전을 맞춰 설치합니다:
+```powershell
 npm create vite@latest my-surveyon-app -- --template react
 cd my-surveyon-app
 
-# React 18 버전 고정 (React 19 사용 금지)
-npm install react@^18.2.0 react-dom@^18.2.0
+# 1. 추후 패키지 추가 설치 시에도 surveyon-common 복사 설치가 유지되도록 .npmrc 고정
+Set-Content -Path .npmrc -Value "install-links=true" -Encoding UTF8
+
+# 2. React 18 및 lucide-react 최신 버전 고정 (React 19 금지 + 구버전 lucide-react ^0.330.0 덮어쓰기)
+npm install react@^18.2.0 react-dom@^18.2.0 lucide-react@^0.554.0
 ```
 
 ### 2) 설문온 공통 패키지 설치 (사내 J방 로컬 Git 연동)
@@ -116,7 +120,7 @@ export default defineConfig({
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
-    dedupe: ['react', 'react-dom', 'react-router-dom', 'react-redux'],
+    dedupe: ['react', 'react-dom', 'react-router-dom', 'react-redux', 'lucide-react'],
   },
   optimizeDeps: {
     exclude: ['surveyon-common'],
