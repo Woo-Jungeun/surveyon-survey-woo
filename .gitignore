@@ -9,12 +9,10 @@
 **/appsettings.json
 **/appsettings.*.json
 !**/appsettings.example.json
-!**/appsettings.*.example.json
 
 **/.env
 **/.env.*
 !**/.env.example
-!**/.env.*.example
 
 telerik-license.txt
 **/telerik-license.txt

@@ -39,7 +39,7 @@ const msdeployExe = getCfg(
 );
 const computerName = getCfg('DEPLOY_COMPUTER_NAME');
 const contentPath = getCfg('DEPLOY_CONTENT_PATH', 'SurveyON_TEST/survey_management');
-const deployUser = getCfg('DEPLOY_USER');
+const deployUser = getCfg('DEPLOY_USER') || getCfg('DEPLOY_USERNAME');
 const deployPassword = getCfg('DEPLOY_PASSWORD');
 const skipWebConfig = getCfg('DEPLOY_SKIP_WEB_CONFIG', 'false').toLowerCase() === 'true';
 const allowRootDeploy = getCfg('ALLOW_ROOT_DEPLOY', 'false').toLowerCase() === 'true';
@@ -73,7 +73,7 @@ assertCleanDist(distPath);
 
 if (!computerName || !deployUser || !deployPassword) {
   console.error(
-    '[deploy] 배포 접속 정보가 설정되지 않았습니다. WebUI/.env.deploy.example을 복사해 WebUI/.env.deploy.local에 접속 정보를 설정해 주세요.'
+    '[deploy] 배포 접속 정보가 설정되지 않았습니다. WebUI/.env.example을 복사해 WebUI/.env.deploy.local에 접속 정보를 설정해 주세요.'
   );
   process.exit(1);
 }
