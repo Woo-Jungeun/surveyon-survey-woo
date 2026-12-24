@@ -7,8 +7,8 @@ namespace CoreApi.Controllers;
 
 /// <summary>
 /// AuthCheckFilter(P 서버 login/token/validate 연동) 통과 후 실행되는 모든 API 컨트롤러의 공통 부모 클래스.
-/// - ResolveUserKey(): 토큰 검증 주체 최우선(IDOR 사칭 방어)
-/// - IsMasterAccount / IsCustomerAccount: 마스터(onmaster / 12345678) 및 외부 고객(99999999%) 판별
+/// - ResolveUserKey(): 오직 AuthCheckFilter가 확정한 HttpContext.Items["UserId"]만 신뢰(IDOR 원천 차단)
+/// - IsMasterAccount / IsCustomerAccount: 마스터(groupcode='12345678' / onmaster) 및 외부 고객(99999999%) 판별
 /// - OkResponse / ErrorResponse: 설문온 공통 ApiResponse({ success, message, resultjson, request_id }) 헬퍼
 /// </summary>
 public abstract class BaseApiController : ControllerBase
@@ -22,8 +22,7 @@ public abstract class BaseApiController : ControllerBase
     protected string CurrentClientIp => HttpContext.Items[HttpContextKeys.ClientIp]?.ToString() ?? ClientIpResolver.Resolve(HttpContext);
 
     /// <summary>
-    /// 마스터 계정(onmaster / groupcode = '12345678') 여부.
-    /// 서비스 계층에서 DB 폴백 조회까지 필요하면 IAccessControlService.IsMasterAccountAsync()를 사용합니다.
+    /// 마스터 계정(groupcode = '12345678' 또는 onmaster) 여부.
     /// </summary>
     protected bool IsMasterAccount =>
         AccessControlService.IsMasterGroupCode(CurrentGroupCode) ||
@@ -37,7 +36,7 @@ public abstract class BaseApiController : ControllerBase
 
     /// <summary>
     /// 요청에서 검증된 사용자 고유 키(문자열)를 추출합니다.
-    /// 우선순위: 1) AuthCheckFilter 확정 UserId(IDOR 방어) → 2) BodyUserKey → 3) Identity.Name
+    /// 요청 Body/Query의 미검증 user 값은 신뢰하지 않으며, 오직 AuthCheckFilter 확정 UserId(또는 Identity.Name)만 반환합니다.
     /// </summary>
     protected string? ResolveUserKey()
     {
@@ -47,15 +46,13 @@ public abstract class BaseApiController : ControllerBase
             if (!string.IsNullOrWhiteSpace(val)) return val;
         }
 
-        if (HttpContext.Items.TryGetValue(HttpContextKeys.BodyUserKey, out var bodyUserKey))
-        {
-            var val = bodyUserKey?.ToString()?.Trim();
-            if (!string.IsNullOrWhiteSpace(val)) return val;
-        }
-
         var name = User?.Identity?.Name;
         return string.IsNullOrWhiteSpace(name) ? null : name.Trim();
     }
+
+    /// <summary>로그 인젝션(Log Forging) 방지를 위해 사용자 입력 문자열의 개행 문자를 제거합니다.</summary>
+    protected static string SanitizeLogValue(string? value)
+        => string.IsNullOrEmpty(value) ? string.Empty : value.Replace("\r", "").Replace("\n", "");
 
     protected IActionResult OkResponse(object? data = null, string message = "성공적으로 처리되었습니다.")
         => Ok(ApiResponse.Ok(data, message, HttpContext.TraceIdentifier));

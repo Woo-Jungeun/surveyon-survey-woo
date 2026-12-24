@@ -43,6 +43,7 @@ import {
   buildI18nCsvContent,
   parseCsvRecords,
   questionVarPlaceholdersToId,
+  restoreCsvFormulaCell,
 } from '../features/i18n/i18nEngine';
 import {
   createInitialDemoSurveyState,
@@ -718,11 +719,31 @@ const I18nPage = () => {
     appendActivityLog(`박제작 · 번역 표 엑셀 내려받기 (${targetLangs.join(', ')})`);
   };
 
-  // 엑셀(CSV) 올리기 (T6: TC-46 ~ TC-50)
+  // 엑셀(CSV) 올리기 (T6: TC-46 ~ TC-50 + 파일 크기/확장자 검증 및 CSV 수식 이스케이프 원복)
   const handleImportExcelFile = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+
+    const lowerName = file.name.toLowerCase();
+    if (!lowerName.endsWith('.csv') && !lowerName.endsWith('.tsv') && !lowerName.endsWith('.txt')) {
+      modal?.showErrorAlert?.(
+        I18N_ERROR_CODES.E_SCHEMA,
+        'CSV(.csv, .tsv) 형식의 번역 파일만 올릴 수 있습니다.'
+      );
+      return;
+    }
+    if (file.size === 0) {
+      modal?.showErrorAlert?.(I18N_ERROR_CODES.E_SCHEMA, '비어 있는(0 byte) 파일은 올릴 수 없습니다.');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      modal?.showErrorAlert?.(
+        I18N_ERROR_CODES.E_SCHEMA,
+        '번역 업로드 파일 크기는 10MB 이하만 허용됩니다.'
+      );
+      return;
+    }
 
     try {
       const rawText = await file.text();
@@ -783,7 +804,7 @@ const I18nPage = () => {
 
         const srcKo = targetRow.textMap[sourceLang] || '';
         langCols.forEach(({ langCode, colIdx }) => {
-          const rawVal = cols[colIdx] != null ? String(cols[colIdx]) : '';
+          const rawVal = restoreCsvFormulaCell(cols[colIdx] != null ? String(cols[colIdx]) : '');
           // TC-50: 빈 글은 기존 번역을 지우지 않고 무시
           if (!rawVal.trim()) {
             ignoredEmptyCount += 1;

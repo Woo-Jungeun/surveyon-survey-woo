@@ -6,8 +6,7 @@ namespace CoreApi.Controllers;
 
 /// <summary>
 /// BaseApiController를 상속받아 AuthCheckFilter 통과 후 비즈니스 로직만 작성하는 신규 API 표준 템플릿.
-/// - IAccessControlService를 통해 마스터 계정 전체 권한 부여 및 외부 고객 분기 패턴을 제공합니다.
-/// - ErrorCodeService를 통해 HOpen.public.pro_error_code 기반 에러 메시지를 자동 조회/등록합니다.
+/// - 요청 DTO의 user 필드는 프론트 하위 호환을 위해 그대로 수용하되, 실행 주체는 검증된 CurrentUserId로 강제 Override합니다.
 /// </summary>
 [ApiController]
 [Route("api/[controller]")]
@@ -60,12 +59,19 @@ public class NewController : BaseApiController
             return BadRequestResponse(errMsg);
         }
 
+        // 프론트 하위 호환 + IDOR 방어: DTO의 user 필드는 에러 없이 수용하되 서버 내부에서는 검증된 CurrentUserId로 덮어쓰기(Override)
+        request.User = CurrentUserId;
+
         var isMaster = IsMasterAccount || await _accessControl.IsMasterAccountAsync(CurrentUserId, CurrentGroupCode, ct);
+        var safeAction = SanitizeLogValue(request.Action);
 
-        _logger.LogInformation("[NewController.Execute] User={UserId}, GroupCode={GroupCode}, IsMaster={IsMaster}, Action={Action}",
-            CurrentUserId, CurrentGroupCode, isMaster, request.Action);
+        _logger.LogInformation(
+            "[NewController.Execute] User={UserId}, GroupCode={GroupCode}, IsMaster={IsMaster}, Action={Action}",
+            SanitizeLogValue(CurrentUserId),
+            SanitizeLogValue(CurrentGroupCode),
+            isMaster,
+            safeAction);
 
-        // 마스터 계정(isMaster == true)은 프로젝트/메뉴/리소스 권한 체크 없이 전체 접근 허용
         var result = new
         {
             executedBy = CurrentUserId,
@@ -81,6 +87,8 @@ public class NewController : BaseApiController
 
 public class NewExecuteRequest
 {
+    /// <summary>프론트 하위 호환 수신용 필드 (서버 내부에서 검증된 토큰 UserId로 항상 Override됨)</summary>
+    public string? User { get; set; }
     public string Action { get; set; } = string.Empty;
     public object? Data { get; set; }
 }

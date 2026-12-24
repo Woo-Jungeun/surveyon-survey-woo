@@ -276,8 +276,8 @@ export function resolveCellView(row, lang, cellMetaMap, glossary, sourceLang = '
   const currentHash = computeSrcHash(srcText);
   const isStale = Boolean(
     meta &&
-      ((meta.src_hash && meta.src_hash !== currentHash) ||
-        (!meta.src_hash && meta.src_text != null && meta.src_text !== srcText))
+    ((meta.src_hash && meta.src_hash !== currentHash) ||
+      (!meta.src_hash && meta.src_text != null && meta.src_text !== srcText))
   );
 
   // TODO(열린 질문 2): 의미 일치 점수 경계 90 · 80 기본값 적용
@@ -367,13 +367,33 @@ export function questionVarPlaceholdersToId(text, questionsByVar) {
   });
 }
 
+const FORMULA_TRIGGER_REGEX = /^[=+\-@\t\r]/;
+
+/**
+ * CSV Formula Injection 방어: Excel에서 수식으로 자동 실행될 수 있는 선두 문자(=, +, -, @, \t, \r) 앞에 작은따옴표(')를 붙여 보호
+ */
+export function sanitizeCsvFormulaCell(value) {
+  const str = value == null ? '' : String(value);
+  return FORMULA_TRIGGER_REGEX.test(str) ? `'${str}` : str;
+}
+
+/**
+ * CSV 업로드 시 sanitizeCsvFormulaCell이 붙인 보호용 선두 작은따옴표(')를 원복
+ */
+export function restoreCsvFormulaCell(value) {
+  const str = value == null ? '' : String(value);
+  return str.length >= 2 && str[0] === "'" && FORMULA_TRIGGER_REGEX.test(str.slice(1))
+    ? str.slice(1)
+    : str;
+}
+
 /**
  * 09 8-1 & TC-44~45. 엑셀(UTF-8 BOM CSV) 내려받기 문자열 생성
  * 열: 키 · 문항 · 칸 · 원문 (ko) · {lang} · {lang} 상태
  */
 export function buildI18nCsvContent(rows, targetLangs, cellMetaMap, glossary, questionsById, statusLabels, sourceLang = 'ko') {
   const escapeCsv = (val) => {
-    const str = val == null ? '' : String(val);
+    const str = sanitizeCsvFormulaCell(val);
     if (/[",\r\n]/.test(str)) {
       return `"${str.replace(/"/g, '""')}"`;
     }

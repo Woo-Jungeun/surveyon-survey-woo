@@ -1,28 +1,37 @@
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Options;
 using Npgsql;
+using CoreApi.Infrastructure;
 
 namespace CoreApi.Services;
 
 /// <summary>
-/// HOpen.public.pro_error_code 테이블 기반 범용 에러 메시지 조회 및 안전 자동 등록 서비스 (HSRTapi 기준 정렬).
+/// HOpen.public.pro_error_code 테이블 기반 범용 에러 메시지 조회 및 안전 자동 등록 서비스.
 /// - 기존에 등록된 에러코드는 절대 수정/덮어쓰기하지 않습니다.
-/// - 조회되지 않은 신규 에러코드가 들어올 경우에만 WHERE NOT EXISTS로 안전하게 INSERT 합니다.
+/// - 신규 자동 INSERT 시 에러코드 포맷 화이트리스트(^[A-Za-z0-9_-]{1,32}$) 및 길이 상한을 검증하여 DB 오염을 차단합니다.
 /// </summary>
-public class ErrorCodeService
+public partial class ErrorCodeService
 {
+    private const int MaxErrorMessageLength = 500;
+    private static readonly Regex AllowedErrorCodeRegex = CreateAllowedErrorCodeRegex();
+
     private readonly IConfiguration? _configuration;
     private readonly IMemoryCache _cache;
     private readonly ILogger<ErrorCodeService> _logger;
+    private readonly AuthOptions _authOptions;
     private readonly Func<string, string, string?, CancellationToken, Task<string>>? _customResolver;
 
     public ErrorCodeService(
         IConfiguration configuration,
         IMemoryCache cache,
-        ILogger<ErrorCodeService> logger)
+        ILogger<ErrorCodeService> logger,
+        IOptions<AuthOptions>? authOptions = null)
     {
         _configuration = configuration;
         _cache = cache;
         _logger = logger;
+        _authOptions = authOptions?.Value ?? new AuthOptions();
     }
 
     private ErrorCodeService(
@@ -32,6 +41,7 @@ public class ErrorCodeService
     {
         _cache = cache;
         _logger = logger;
+        _authOptions = new AuthOptions();
         _customResolver = customResolver;
     }
 
@@ -40,6 +50,9 @@ public class ErrorCodeService
         ILogger<ErrorCodeService> logger,
         Func<string, string, string?, CancellationToken, Task<string>> customResolver)
         => new(cache, logger, customResolver);
+
+    public static bool IsValidErrorCodeFormat(string? code)
+        => !string.IsNullOrWhiteSpace(code) && AllowedErrorCodeRegex.IsMatch(code.Trim());
 
     public virtual async Task<string> GetErrorTextAsync(
         string errorCode,
@@ -51,11 +64,21 @@ public class ErrorCodeService
             return fallbackMessage ?? "오류가 발생했습니다.";
 
         var normalizedCode = errorCode.Trim();
-        var defaultFallback = fallbackMessage ?? $"요청 처리 중 오류가 발생하였습니다. (Code: {normalizedCode})";
+        var rawFallback = fallbackMessage ?? $"요청 처리 중 오류가 발생하였습니다. (Code: {normalizedCode})";
+        var defaultFallback = rawFallback.Length > MaxErrorMessageLength
+            ? rawFallback[..MaxErrorMessageLength]
+            : rawFallback;
 
         if (_customResolver is not null)
         {
             return await _customResolver(normalizedCode, defaultFallback, httpStatus, ct);
+        }
+
+        // 비정형 에러코드는 캐시/DB 오염 방지를 위해 즉시 fallback 반환
+        if (!IsValidErrorCodeFormat(normalizedCode))
+        {
+            _logger.LogWarning("Skipped pro_error_code DB lookup/insert due to invalid code format.");
+            return defaultFallback;
         }
 
         var cacheKey = $"ERR_TEXT_{normalizedCode}";
@@ -92,16 +115,16 @@ public class ErrorCodeService
                 }
             }
 
-            // 기존 행이 없을 때만 신규 INSERT (기존 에러코드는 절대 수정하지 않음)
-            const string insertMissingSql = @"
-                INSERT INTO public.pro_error_code (id, errorcode, errortext, errorcontent, http_status)
-                SELECT COALESCE(MAX(id), 0) + 1, @code, @text, @content, @httpStatus
-                FROM public.pro_error_code
-                WHERE NOT EXISTS (
-                    SELECT 1 FROM public.pro_error_code WHERE errorcode = @code
-                );";
-            await using (var insertCmd = new NpgsqlCommand(insertMissingSql, conn))
+            if (_authOptions.AutoInsertMissingErrorCode)
             {
+                const string insertMissingSql = @"
+                    INSERT INTO public.pro_error_code (id, errorcode, errortext, errorcontent, http_status)
+                    SELECT COALESCE(MAX(id), 0) + 1, @code, @text, @content, @httpStatus
+                    FROM public.pro_error_code
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM public.pro_error_code WHERE errorcode = @code
+                    );";
+                await using var insertCmd = new NpgsqlCommand(insertMissingSql, conn);
                 insertCmd.Parameters.AddWithValue("code", normalizedCode);
                 insertCmd.Parameters.AddWithValue("text", defaultFallback);
                 insertCmd.Parameters.AddWithValue("content", defaultFallback);
@@ -119,4 +142,7 @@ public class ErrorCodeService
             return defaultFallback;
         }
     }
+
+    [GeneratedRegex(@"^[A-Za-z0-9_-]{1,32}$", RegexOptions.CultureInvariant)]
+    private static partial Regex CreateAllowedErrorCodeRegex();
 }

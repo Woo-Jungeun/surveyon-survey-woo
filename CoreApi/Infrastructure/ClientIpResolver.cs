@@ -4,11 +4,19 @@ namespace CoreApi.Infrastructure;
 
 /// <summary>
 /// 외부망/사내 리버스 프록시(IIS/Nginx) 환경에서 실제 방문객(브라우저) IP를 역추적하는 공통 유틸리티.
-/// AuthCore(P 서버)의 내부 IP 검증(idno=1) 전달 및 인증 캐시 격리에 일관되게 사용합니다.
+/// - Auth:TrustedProxyIps 및 Auth:ProxyCheckMode("Audit" | "Enforce") 스위치를 지원하여
+///   운영 무중단 호환성을 유지하면서 X-Forwarded-For 위조를 단계적으로 차단합니다.
 /// </summary>
 public static class ClientIpResolver
 {
     public static string Resolve(HttpContext httpContext)
+        => Resolve(httpContext, trustedProxyIps: null, proxyCheckMode: "Audit", logger: null);
+
+    public static string Resolve(
+        HttpContext httpContext,
+        IReadOnlyCollection<string>? trustedProxyIps,
+        string? proxyCheckMode = "Audit",
+        ILogger? logger = null)
     {
         var remote = httpContext.Connection.RemoteIpAddress;
         if (remote != null && remote.IsIPv4MappedToIPv6)
@@ -16,9 +24,34 @@ public static class ClientIpResolver
             remote = remote.MapToIPv4();
         }
 
-        // 로컬 루프백 또는 사설 리버스 프록시(IIS/Nginx) 경유 시 X-Forwarded-For / X-Real-IP 역추적
         if (remote != null && IsPrivateOrLoopback(remote))
         {
+            bool hasForwardedHeader =
+                httpContext.Request.Headers.ContainsKey("X-Forwarded-For") ||
+                httpContext.Request.Headers.ContainsKey("X-Real-IP");
+
+            if (hasForwardedHeader && !IPAddress.IsLoopback(remote) && trustedProxyIps is { Count: > 0 })
+            {
+                string remoteText = remote.ToString();
+                bool isTrustedProxy = trustedProxyIps.Any(ip =>
+                    string.Equals(ip?.Trim(), remoteText, StringComparison.OrdinalIgnoreCase));
+
+                if (!isTrustedProxy)
+                {
+                    if (string.Equals(proxyCheckMode, "Enforce", StringComparison.OrdinalIgnoreCase))
+                    {
+                        logger?.LogWarning(
+                            "Blocked untrusted proxy header (Enforce): RemoteIp={RemoteIp} is not in TrustedProxyIps.",
+                            remoteText);
+                        return remoteText;
+                    }
+
+                    logger?.LogWarning(
+                        "Untrusted private IP supplied X-Forwarded-For (Audit): RemoteIp={RemoteIp}. Register in Auth:TrustedProxyIps before switching ProxyCheckMode to Enforce.",
+                        remoteText);
+                }
+            }
+
             var xff = httpContext.Request.Headers["X-Forwarded-For"].FirstOrDefault();
             if (!string.IsNullOrWhiteSpace(xff))
             {
@@ -45,6 +78,14 @@ public static class ClientIpResolver
         }
 
         return remote?.ToString() ?? string.Empty;
+    }
+
+    public static bool IsLoopbackIp(string? ip)
+    {
+        if (string.IsNullOrWhiteSpace(ip)) return false;
+        if (ip == "127.0.0.1" || ip == "::1" || ip.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return IPAddress.TryParse(ip, out var parsed) && IPAddress.IsLoopback(parsed);
     }
 
     public static bool IsPrivateOrLoopback(IPAddress ip)

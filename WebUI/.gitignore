@@ -1,8 +1,11 @@
 .env
 .env.*
 !.env.example
+!.env.*.example
 telerik-license.txt
 node_modules/
 dist/
 .vite/
-
+*.map
+*.bak
+*.sql

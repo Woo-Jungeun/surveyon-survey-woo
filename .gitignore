@@ -35,8 +35,11 @@ telerik-license.txt
 **/[Oo]bj/
 [Pp]ublish/
 **/[Pp]ublish/
+[Pp]ublish_clean/
+**/[Pp]ublish_clean/
 *.exe
 *.pdb
+*.map
 
 # 모든 DLL을 무시하되, 명시적으로 로컬 참조하는 dll 폴더는 보존
 *.dll
@@ -91,6 +94,8 @@ logs/
 DataStorage/
 **/DataStorage/
 *.parquet
+*.sql
+test_*.py
 *.log
 build_output*.txt
 build_errors*.txt

@@ -47,6 +47,14 @@ const CountryQuestionnaireModal = ({
       onShowAlert?.('알림', '워드(.docx) 또는 PDF(.pdf) 형식의 설문지 파일만 올릴 수 있습니다.');
       return;
     }
+    if (/\.(exe|bat|cmd|ps1|sh|aspx|asp|jsp|php|js|vbs|msi)\.(docx|pdf)$/i.test(lower)) {
+      onShowAlert?.('알림', '실행 스크립트 이중 확장자가 포함된 의심 파일은 올릴 수 없습니다.');
+      return;
+    }
+    if (file.size === 0) {
+      onShowAlert?.('알림', '비어 있는(0 byte) 파일은 올릴 수 없습니다.');
+      return;
+    }
     if (file.size > 20 * 1024 * 1024) {
       onShowAlert?.('알림', '설문지 파일 크기는 20MB 이하만 올릴 수 있습니다.');
       return;
